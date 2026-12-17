@@ -22,7 +22,8 @@ HWE stream as it receives updates.
 
 This is a manual installation rather than a transcription of the graphical installer. The partitioning and ZFSBootMenu
 steps are shared with the other guides; Mint-specific repositories, kernel, initramfs and desktop packages are set up
-below.
+below. Secure Boot is an experimental configuration with ZFSBootMenu; read the
+:doc:`Secure Boot notes </general/uefi-booting>` before enabling it.
 
 .. include:: ../ubuntu/_include/live-environment.rst
 

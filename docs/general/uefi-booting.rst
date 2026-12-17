@@ -154,5 +154,77 @@ The firmware should provide some means to select between these alternatives.
 It is also generally possible to configure the boot sequence from your firmware setup interface. Simply find and select
 the path to the bundled EFI executable from this interface.
 
+Secure Boot
+-----------
+
+ZFSBootMenu does not currently have a maintainer-validated, end-to-end Secure Boot procedure. Secure Boot can work in
+some configurations, but signing the ZFSBootMenu EFI image is only the first part of the chain. Treat this setup as
+experimental and test recovery and kernel updates before relying on it.
+
+There are three separate checks to account for:
+
+* The UEFI firmware must trust the signature on the ZFSBootMenu EFI executable. The project's release signatures
+  verify the downloaded files' integrity; they are not UEFI Secure Boot signatures. For direct firmware boot, the
+  signing certificate must be in the firmware's Secure Boot ``db``. A certificate enrolled only in shim's MOK database
+  is not automatically trusted by the firmware. An alternative is to start through shim and have shim validate the
+  ZFSBootMenu image against MOK; shim has additional validation rules, and module-signing-only MOK keys cannot validate
+  EFI applications.
+* The ZFSBootMenu kernel must accept the ZFS modules in its initramfs. When Secure Boot lockdown enforces module
+  signatures, those modules need signatures trusted by that kernel.
+* ZFSBootMenu then loads the selected operating system kernel with ``kexec``. The kernel running ZFSBootMenu must allow
+  this handoff. Under Secure Boot lockdown, the ``kexec_file_load`` path requires a kernel signature trusted by the
+  ZFSBootMenu kernel. The current code asks ``kexec`` to select the available syscall automatically; falling back to
+  the older ``kexec_load`` path does not bypass lockdown. The selected operating system must also accept the ZFS kernel
+  module it loads.
+
+The ``contrib/zbm-sign.pl`` post-run hook can sign bundled ZFSBootMenu EFI images with ``sbsign`` or ``sbctl``. It does
+not enroll keys, sign operating system kernels or sign kernel modules. To use it, enable bundled EFI generation and
+configure a post-run hook directory in ``/etc/zfsbootmenu/config.yaml``. Merge these settings into the existing
+configuration rather than replacing other settings:
+
+.. code-block:: yaml
+
+  Global:
+    PostHooksDir: /etc/zfsbootmenu/postrun.d
+  EFI:
+    Enabled: true
+    ImageDir: /boot/efi/EFI/zbm
+  SecureBoot:
+    SignMethod: sbsign
+    KeyDir: /etc/sbkeys
+    SignBackup: true
+    DeleteUnsigned: false
+
+Install the hook and generate the image. With ``SignMethod: sbsign``, the key directory must contain ``DB.key`` and
+``DB.crt``. The hook writes a sibling image with ``-signed.efi`` appended to its name; configure firmware to boot that
+signed image. Set ``SignMethod: sbctl`` to use keys managed by ``sbctl``; in that mode, ``sbctl`` signs the EFI images
+in place. Keep an unsigned recovery image and protect signing private keys: anyone who can use one can sign another EFI
+executable.
+
+.. code-block:: bash
+
+  install -D -m 0755 contrib/zbm-sign.pl /etc/zfsbootmenu/postrun.d/10-zbm-sign.pl
+  generate-zbm
+
+For direct firmware boot, use a key enrolled in the firmware's ``db``. Firmware key enrollment can affect other
+operating systems and option ROMs; preserve existing keys if you need them, and follow the firmware or key-management
+tool's recovery instructions. See the `sbctl documentation <https://github.com/Foxboron/sbctl>`_ for its enrollment
+workflow.
+
+A community-reported shim path uses shim as ``EFI/BOOT/BOOTX64.EFI`` and the signed ZFSBootMenu executable as
+``grubx64.efi`` beside it. In that report, the signing certificate was enrolled in MOK without the module-signing-only
+extended key usage. The same report found shim rejected the image when the MOK list had grown too large for shim's
+runtime mirror; resetting and re-enrolling only the needed certificate resolved that image-verification failure.
+These details depend on the shim build and firmware, and are not a maintainer-validated ZFSBootMenu procedure. See the
+`Secure Boot discussion <https://github.com/zbm-dev/zfsbootmenu/discussions/825>`_ for the report and its limitations.
+
+Before enabling Secure Boot, confirm that the ZFSBootMenu image, its ZFS modules, the selected operating system kernel
+and its ZFS module all pass their respective checks. Boot a test environment, test another boot environment, and test a
+kernel update while keeping firmware recovery access available. If the kexec handoff fails under lockdown, ZFSBootMenu
+cannot complete the boot even though its EFI image was accepted. Consult the `Linux kernel lockdown documentation
+<https://man7.org/linux/man-pages/man7/kernel_lockdown.7.html>`_ and the `Ubuntu Secure Boot documentation
+<https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/>`_ for details on
+kernel and module verification, including shim's MOK behavior.
+
 ..
   vim: softtabstop=2 shiftwidth=2 textwidth=120
