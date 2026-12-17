@@ -71,6 +71,7 @@
   guides/alpine/uefi
   guides/chimera/uefi
   guides/debian/uefi
+  guides/linux-mint/uefi
   guides/opensuse/uefi
   guides/ubuntu/uefi
   guides/third-party
