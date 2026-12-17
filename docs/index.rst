@@ -72,6 +72,7 @@
   guides/chimera/uefi
   guides/debian/uefi
   guides/opensuse/uefi
+  guides/linux-mint/uefi
   guides/ubuntu/uefi
   guides/third-party
 
