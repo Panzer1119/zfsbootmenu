@@ -120,3 +120,113 @@ Note that "coupled system state" does not include "user data" that should genera
 rollbacks. Recovering from a bad system update is generally not expected to discard user email or recent database
 transactions. For this reason, directories like ``/home``, ``/var/mail`` and others that hold important data *not*
 managed by the system **should** reside on separate filesystems.
+
+Naming Boot Environments and Snapshots
+--------------------------------------
+
+ZFSBootMenu does not require a particular dataset or snapshot naming scheme. A consistent scheme makes it easier to
+identify the operating system, release and purpose of each environment in the menu. For example, put root datasets
+under a common parent such as ``zroot/ROOT`` and name them with the distribution and release:
+
+.. code-block:: text
+
+  zroot/ROOT/mint-27
+  zroot/ROOT/mint-27-update-20261218
+  zroot/ROOT/debian-13
+
+Use snapshot names for checkpoints on a particular environment. Include why and when the snapshot was made:
+
+.. code-block:: text
+
+  zroot/ROOT/mint-27@20261218-pre-upgrade
+  zroot/ROOT/mint-27@20261218-post-upgrade
+  zroot/ROOT/mint-27@20261218-pre-kernel-change
+
+Use the same snapshot suffix on each dataset only when you are deliberately taking a coordinated snapshot set. The
+ZFSBootMenu snapshot browser manages snapshots for one boot environment filesystem; it does not coordinate rollback of
+separate ``/usr``, ``/var`` or other filesystems. If multiple checkpoints are made on the same day, add a time or
+sequence suffix so their names remain distinct. Put the date first: the snapshot menu sorts by name by default,
+so ``YYYYMMDD-reason`` keeps checkpoints in chronological order. Use *[MOD+O]* in the menu to sort by creation time
+when you want actual creation order instead.
+
+Updating a Boot Environment
+---------------------------
+
+The system being changed should be shut down cleanly before you snapshot or clone it. Enter ZFSBootMenu and select the
+boot environment to preserve. If its pool is read-only, use *[MOD+W]* to re-import the pool read-write; successfully
+re-imported environments are highlighted in red. Open its snapshots with *[MOD+S]*. Snapshot and clone operations
+need a read-write pool.
+
+For routine package and kernel updates within the same release, a snapshot is usually enough. For a major version change,
+clone the old environment so the previous release remains available as a separate boot environment.
+
+**Routine update with a rollback point.** In the snapshot menu, press *[MOD+N]* and create a
+``YYYYMMDD-pre-upgrade`` snapshot. Then boot that same environment and run the update normally. If the update causes
+problems, the snapshot preserves the state from before the package changes. To try that old state while keeping the
+updated filesystem intact, select the snapshot and use *[MOD+C]* to clone it into a new boot environment, then boot the
+clone. The *[MOD+R]* rollback action is destructive: it reverts the selected filesystem and removes snapshots newer than
+the one selected. After validating the update, shut down cleanly and create a ``YYYYMMDD-post-upgrade`` snapshot as a
+known-good checkpoint for later changes.
+
+**Major upgrade with a new boot environment and retained history.** Create a ``YYYYMMDD-pre-vX-to-vX+1`` snapshot of
+the old environment. Select it and press *[MOD+C]* to make a named clone for the new release, for example
+``zroot/ROOT/distro-vX+1``. Boot the clone and perform the upgrade there. The original environment stays at vX and is
+not modified. If the upgrade fails, keep booting vX while you repair or discard the candidate. Once vX+1 works, shut it
+down cleanly, return to ZFSBootMenu, create a ``YYYYMMDD-post-upgrade`` snapshot on vX+1, and make vX+1 the default with
+*[MOD+D]*.
+
+If you want the new vX+1 environment to own the old environment's snapshot history, promote the tested clone after the
+upgrade succeeds. The menu's *[MOD+X] Clone and promote* shortcut promotes immediately as it creates a clone. For the
+safer test-first order above, create the clone with *[MOD+C]*, verify the upgrade, then use the ZFSBootMenu recovery
+shell (*[MOD+R]*) while the pool is read-write and promote that existing clone:
+
+.. code-block:: bash
+
+  zfs promote zroot/ROOT/distro-vX+1
+
+You can use *[MOD+X]* before the upgrade if you already intend to transfer the snapshot lineage. It does not change
+filesystem contents, but it changes the dependency direction before the upgrade has been tested. Clone first and promote
+afterward when you want the old vX dataset and lineage untouched until vX+1 has passed validation.
+
+After promotion, the new environment owns the clone's origin snapshot and earlier snapshots, while the old vX
+filesystem becomes a clone of vX+1. The old filesystem remains bootable, but its snapshot ancestry now depends on the
+promoted environment. Keep vX+1 if you keep the old vX filesystem. If you prefer not to change this relationship,
+leave the new environment as an ordinary clone; it will still boot and update normally, but the origin snapshot cannot
+be destroyed while the clone exists.
+
+For a package-manager upgrade, boot the cloned environment and run the package manager there. ZFSBootMenu's chroot is
+useful for repair, but normal upgrades can run package scripts that expect services and a fully booted system. Keeping
+the original environment unmodified gives you a clean fallback without depending on an in-place rollback.
+
+Clone, Clone and Promote, or Duplicate
+-------------------------------------
+
+The snapshot menu offers three different ways to make an environment from a snapshot:
+
+* *[MOD+C] Clone* creates a writable copy that initially shares data with the origin snapshot. It is a good choice for
+  a test or update environment when you are keeping the original boot environment. The clone depends on the origin
+  snapshot, so ZFS will not let you destroy that snapshot while the clone exists. The clone can be removed later without
+  changing the source.
+
+* *[MOD+X] Clone and promote* creates a clone and immediately reverses the clone/origin dependency. The promoted clone
+  takes ownership of the chosen snapshot and earlier snapshots; the original filesystem becomes a clone of the
+  promoted filesystem. Use this when you want to retire or remove the original filesystem but retain its snapshot
+  history with the promoted environment. Promotion changes snapshot ownership and space accounting; it does not make a
+  second full copy of the data. Check for snapshot name conflicts and review the resulting dependencies before
+  destroying either filesystem. See the `OpenZFS promote documentation
+  <https://openzfs.github.io/openzfs-docs/man/v2.4/8/zfs-promote.8.html>`_ for the dependency and snapshot details.
+
+* *[ENTER] Duplicate* makes a separate copy using ``zfs send`` and ``zfs recv``. It does not depend on the source
+  snapshot, but it consumes space immediately. Choose this when you need an independent copy and want to leave the
+  source's snapshot lineage unchanged.
+
+For the usual versioned update where you want both the old system and a new test system available, use *Clone*. Choose
+*Clone and promote* when you specifically want to change the dependency direction so the original filesystem can later
+be removed without losing the snapshots it owned. Promotion is not required just to update a clone or to make a clone
+bootable. When you need to verify an upgrade before promoting, clone first and then run ``zfs promote`` on the tested
+clone from the recovery shell; *[MOD+X]* is a one-step create-and-promote action, not a way to promote an existing clone
+later.
+
+Snapshots and clones initially share blocks, but both can consume more space as the running environment changes. Keep
+enough free pool space for package upgrades and initramfs generation, and remove old environments only after checking
+which clones and snapshots depend on them.

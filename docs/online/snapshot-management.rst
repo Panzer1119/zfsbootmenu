@@ -22,6 +22,10 @@ Keyboard Shortcuts
 
   This creates a boot environment that is not dependent on the origin snapshot, allowing you to destroy the file system that the clone was created from. A cloned and promoted boot environment is commonly used when you've done an upgrade but want to preserve historical snapshots.
 
+  This shortcut creates and promotes the clone immediately. To test an upgrade before promoting, use *[MOD+C]* first,
+  then promote the tested dataset from the recovery shell with ``zfs promote <dataset>``. See
+  :doc:`Boot Environments and You <../general/bootenvs-and-you>` for the update sequence and naming guidance.
+
   The operation will fail gracefully if the pool can not be set *read/write*.
 
 *[MOD+C]* **clone**
@@ -65,3 +69,6 @@ Keyboard Shortcuts
 *[MOD+R]* **roll back snapshot**
 
   Roll back a boot environment to the selected snapshot. This is a destructive operation that will not proceed without affirmative confirmation.
+
+For guidance on naming snapshots and choosing between a clone, a promoted clone and a duplicate during system updates,
+see :doc:`Boot Environments and You <../general/bootenvs-and-you>`.
