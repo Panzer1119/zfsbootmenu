@@ -16,13 +16,10 @@ Cinnamon meta-packages provide Mint's maintained desktop package set.
 The procedure targets a single x86_64 UEFI system. It assumes you are comfortable identifying disks and editing the
 partitioning and ZFS commands to suit your hardware. It erases the selected disks. Back up any data you need first.
 
-Download the `Linux Mint 27 Cinnamon ISO <https://mirrors.edge.kernel.org/linuxmint/stable/27/linuxmint-27-cinnamon-64bit.iso>`_,
-verify it using the signed checksums from the same directory and Mint's `image verification instructions
+Download the `Linux Mint 27 Cinnamon ISO <https://www.linuxmint.com/edition.php?id=329>`_, verify it using the signed
+checksums from the ISO mirror and Mint's `image verification instructions
 <https://linuxmint-installation-guide.readthedocs.io/en/latest/verify.html>`_, write it to USB and boot in UEFI mode.
-Mint announced that the final ISOs were approved, and copies appeared on stable mirrors before the formal release post;
-check the `Mint blog <https://blog.linuxmint.com/>`_ and the `Mint ISO tracker <https://community.linuxmint.com/iso/>`_
-for the current release status and links. These details were current when this guide was written and may change as mirrors
-and release pages are updated.
+Mint announced the `stable release <https://blog.linuxmint.com/?p=5131>`_ on December 18, 2026.
 
 This is a manual installation rather than a transcription of the graphical installer. The partitioning and ZFSBootMenu
 steps are shared with the other guides; Mint-specific repositories, kernel, initramfs and desktop packages are set up
@@ -56,21 +53,54 @@ Bootstrap Ubuntu Resolute, the base used by Linux Mint 27, then mount the EFI sy
   rm -f /mnt/etc/resolv.conf
   cp --dereference /etc/resolv.conf /mnt/etc/resolv.conf
 
-Set up the official Ubuntu and Linux Mint repositories. Copy the Mint archive key from the Mint Live environment before
-refreshing APT. The ``linuxmint-keyring`` package then keeps that keyring managed by APT.
+Set up the official Ubuntu and Linux Mint repositories in Deb822 format. Copy the signing keys from the verified Mint
+Live environment, using the keyring path referenced by the Live ISO's repository configuration. Check that the Mint
+Repository Signing Key has fingerprint
+``302F0738F465C1535761F965A6616109451BBBF2`` before continuing.
 
 .. code-block:: bash
 
-  mkdir -p /mnt/usr/share/keyrings
-  install -m 0644 /usr/share/keyrings/linuxmint-keyring.gpg /mnt/usr/share/keyrings/
-  : > /mnt/etc/apt/sources.list
+  gpg --show-keys --with-fingerprint /etc/apt/trusted.gpg.d/linuxmint-keyring.gpg
 
-  cat > /mnt/etc/apt/sources.list.d/official-package-repositories.list <<'EOF'
-  deb [signed-by=/usr/share/keyrings/linuxmint-keyring.gpg] https://packages.linuxmint.com adrien main upstream import backport
-  deb http://archive.ubuntu.com/ubuntu resolute main restricted universe multiverse
-  deb http://archive.ubuntu.com/ubuntu resolute-updates main restricted universe multiverse
-  deb http://archive.ubuntu.com/ubuntu resolute-backports main restricted universe multiverse
-  deb http://security.ubuntu.com/ubuntu resolute-security main restricted universe multiverse
+.. code-block:: bash
+
+  mkdir -p /mnt/etc/apt/trusted.gpg.d /mnt/etc/apt/sources.list.d /mnt/usr/share/keyrings
+  install -m 0644 /etc/apt/trusted.gpg.d/linuxmint-keyring.gpg /mnt/etc/apt/trusted.gpg.d/
+  install -m 0644 /usr/share/keyrings/ubuntu-archive-keyring.gpg /mnt/usr/share/keyrings/
+  : > /mnt/etc/apt/sources.list
+  rm -f /mnt/etc/apt/sources.list.d/ubuntu.sources \
+    /mnt/etc/apt/sources.list.d/official-package-repositories.list
+
+  cat > /mnt/etc/apt/sources.list.d/official-package-repositories.sources <<'EOF'
+  Types: deb
+  URIs: http://packages.linuxmint.com
+  Suites: adrien
+  Components: main upstream import backport
+  Signed-By: /etc/apt/trusted.gpg.d/linuxmint-keyring.gpg
+
+  Types: deb
+  URIs: http://archive.ubuntu.com/ubuntu
+  Suites: resolute
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://archive.ubuntu.com/ubuntu
+  Suites: resolute-updates
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://archive.ubuntu.com/ubuntu
+  Suites: resolute-backports
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://security.ubuntu.com/ubuntu
+  Suites: resolute-security
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
   EOF
 
 Mount the chroot interfaces and enter the installed system:
@@ -83,13 +113,26 @@ Mount the chroot interfaces and enter the installed system:
   mount --make-rslave /mnt/dev
   chroot /mnt /bin/bash
 
+Refresh the package lists in the chroot and check the Mint packages before continuing:
+
+.. code-block:: bash
+
+  apt-get --error-on=any update
+  apt-cache policy linuxmint-keyring mint-meta-core mint-meta-cinnamon
+
+Each package should have a candidate from the ``adrien`` archive. If the update fails or a candidate is missing, fix the
+repository connection first. Mint's default archive uses HTTP and signed ``Release`` and ``Release.gpg`` files; APT
+may report ``InRelease`` as ignored before successfully fetching those files. If HTTP is blocked, replace the Mint URL
+with a working HTTPS package mirror, such as ``https://mirrors.edge.kernel.org/linuxmint-packages``, keeping the suite,
+components and ``Signed-By`` field unchanged. Install ``linuxmint-keyring`` in the next step so the installed system
+has Mint's keyring package.
+
 Configure the hostname, locale, time zone and account. Replace the example hostname and username:
 
 .. code-block:: bash
 
   echo 'YOURHOSTNAME' > /etc/hostname
   printf '127.0.1.1\tYOURHOSTNAME\n' >> /etc/hosts
-  apt update
   apt full-upgrade
   apt install linuxmint-keyring
   apt install locales tzdata keyboard-configuration console-setup sudo

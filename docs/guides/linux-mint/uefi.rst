@@ -52,21 +52,56 @@ Bootstrap Ubuntu Noble, the base used by Linux Mint 22.3, then mount the EFI sys
   rm -f /mnt/etc/resolv.conf
   cp --dereference /etc/resolv.conf /mnt/etc/resolv.conf
 
-Set up the official Ubuntu and Linux Mint repositories. Copy the Mint archive key from the Mint Live environment before
-refreshing APT. The `linuxmint-keyring` package then keeps that keyring managed by APT.
+Set up the official Ubuntu and Linux Mint repositories in Deb822 format. Convert the armored Mint keyring from the Live environment to
+binary for APT's ``.gpg`` keyring format. Check that the Mint Repository Signing Key has fingerprint
+``302F0738F465C1535761F965A6616109451BBBF2`` before continuing.
 
 .. code-block:: bash
 
-  mkdir -p /mnt/usr/share/keyrings
-  install -m 0644 /usr/share/keyrings/linuxmint-keyring.gpg /mnt/usr/share/keyrings/
-  : > /mnt/etc/apt/sources.list
+  gpg --show-keys --with-fingerprint /usr/share/keyrings/linuxmint-keyring.gpg
 
-  cat > /mnt/etc/apt/sources.list.d/official-package-repositories.list <<'EOF'
-  deb [signed-by=/usr/share/keyrings/linuxmint-keyring.gpg] https://packages.linuxmint.com zena main upstream import backport
-  deb http://archive.ubuntu.com/ubuntu noble main restricted universe multiverse
-  deb http://archive.ubuntu.com/ubuntu noble-updates main restricted universe multiverse
-  deb http://archive.ubuntu.com/ubuntu noble-backports main restricted universe multiverse
-  deb http://security.ubuntu.com/ubuntu noble-security main restricted universe multiverse
+.. code-block:: bash
+
+  mkdir -p /mnt/etc/apt/keyrings
+  gpg --batch --yes --dearmor --output /mnt/etc/apt/keyrings/linuxmint-archive-keyring.gpg \
+    /usr/share/keyrings/linuxmint-keyring.gpg
+  chmod 0644 /mnt/etc/apt/keyrings/linuxmint-archive-keyring.gpg
+  mkdir -p /mnt/etc/apt/sources.list.d /mnt/usr/share/keyrings
+  install -m 0644 /usr/share/keyrings/ubuntu-archive-keyring.gpg /mnt/usr/share/keyrings/
+  : > /mnt/etc/apt/sources.list
+  rm -f /mnt/etc/apt/sources.list.d/ubuntu.sources \
+    /mnt/etc/apt/sources.list.d/official-package-repositories.list
+
+  cat > /mnt/etc/apt/sources.list.d/official-package-repositories.sources <<'EOF'
+  Types: deb
+  URIs: http://packages.linuxmint.com
+  Suites: zena
+  Components: main upstream import backport
+  Signed-By: /etc/apt/keyrings/linuxmint-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://archive.ubuntu.com/ubuntu
+  Suites: noble
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://archive.ubuntu.com/ubuntu
+  Suites: noble-updates
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://archive.ubuntu.com/ubuntu
+  Suites: noble-backports
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+  Types: deb
+  URIs: http://security.ubuntu.com/ubuntu
+  Suites: noble-security
+  Components: main restricted universe multiverse
+  Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
   EOF
 
 Mount the chroot interfaces and enter the installed system:
@@ -79,19 +114,37 @@ Mount the chroot interfaces and enter the installed system:
   mount --make-rslave /mnt/dev
   chroot /mnt /bin/bash
 
+Refresh the package lists in the chroot and check that all three packages have candidates from ``zena`` before
+continuing. If the update fails, fix the repository connection first. The default Mint archive uses HTTP with signed
+``Release`` and ``Release.gpg`` files. If HTTP is blocked, use a working HTTPS package mirror such as
+``https://mirrors.edge.kernel.org/linuxmint-packages`` in the Mint stanza, keeping ``Signed-By`` unchanged.
+
+.. code-block:: bash
+
+  apt-get --error-on=any update
+  apt-cache policy linuxmint-keyring mint-meta-core mint-meta-cinnamon
+
 Configure the hostname, locale, time zone and account. Replace the example hostname and username:
 
 .. code-block:: bash
 
   echo 'YOURHOSTNAME' > /etc/hostname
   printf '127.0.1.1\tYOURHOSTNAME\n' >> /etc/hosts
-  apt update
   apt full-upgrade
   apt install linuxmint-keyring
   apt install locales tzdata keyboard-configuration console-setup sudo
   dpkg-reconfigure locales tzdata keyboard-configuration console-setup
   adduser YOURUSERNAME
   usermod -aG sudo YOURUSERNAME
+
+If the Mint archive key changes in a future ``linuxmint-keyring`` update, refresh the local keyring in the installed
+system before the next APT update.
+
+.. code-block:: bash
+
+  gpg --batch --yes --dearmor --output /etc/apt/keyrings/linuxmint-archive-keyring.gpg \
+    /usr/share/keyrings/linuxmint-keyring.gpg
+  chmod 0644 /etc/apt/keyrings/linuxmint-archive-keyring.gpg
 
 Install the supported kernel, ZFS integration and full Cinnamon desktop. ``mint-meta-core`` and ``mint-meta-cinnamon``
 are Linux Mint's package groups for its base system and Cinnamon edition. They install the Mint settings, applications,
