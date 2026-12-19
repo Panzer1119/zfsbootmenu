@@ -27,3 +27,6 @@ Create zpool partition
 .. code-block:: bash
 
   sgdisk -n "${POOL_PART}:0:-10m" -t "${POOL_PART}:bf00" "$POOL_DISK"
+
+Before creating filesystems or the pool, verify that ``$BOOT_DEVICE`` and ``$POOL_DEVICE`` exist. Persistent
+partition links may take a moment to appear after partitioning; rescan devices if necessary.

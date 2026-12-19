@@ -57,6 +57,9 @@ partitions for boot files as well as the ZFSBootMenu.
          start=1MiB, size=512MiB, type=83
          EOF
 
+Before creating the pool, verify that ``$BOOT_DEVICE`` and ``$POOL_DEVICE`` exist. Persistent partition links may take
+a moment to appear after partitioning; rescan devices if necessary.
+
 .. include:: ../_include/pool-creation.rst
 
 .. include:: ../_include/create-filesystems.rst
@@ -88,12 +91,13 @@ Create an fstab entry and mount
 
 .. code-block::
 
-  cat << EOF >> /etc/fstab
-  $( blkid | grep "$BOOT_DEVICE" | cut -d ' ' -f 2 ) /boot/syslinux ext4 defaults 0 0
-  EOF
-
-  mkdir /boot/syslinux
-  mount /boot/syslinux
+  if BOOT_UUID="$(blkid -s UUID -o value "$BOOT_DEVICE")" && [ -n "$BOOT_UUID" ]; then
+    printf 'UUID=%s /boot/syslinux ext4 defaults 0 0\n' "$BOOT_UUID" >> /etc/fstab &&
+      mkdir /boot/syslinux &&
+      mount /boot/syslinux
+  else
+    echo "Unable to determine the boot filesystem UUID; do not continue." >&2
+  fi
 
 Install the syslinux package, copy modules
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

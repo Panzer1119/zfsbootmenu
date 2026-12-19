@@ -11,6 +11,15 @@ boot partition. Fortunately, this alternative configuration is easily realized b
 variables differently.
 
 Verify your target disk devices with ``lsblk``. ``/dev/sda``, ``/dev/sdb`` and ``/dev/nvme0n1`` used below are examples.
+Device names such as ``/dev/sda`` can change between boots. To identify a disk independently of its enumeration
+order, use a persistent whole-disk link under ``/dev/disk/by-id``. Inspect the links with
+``ls -l /dev/disk/by-id/`` and match a WWN or serial number to the intended disk with ``lsblk -o NAME,SIZE,MODEL,SERIAL,WWN``.
+Verify the disk carefully before proceeding: the preparation steps erase its contents.
+
+The by-ID examples below use a placeholder that must be replaced with the actual whole-disk link, not a link ending in
+``-partN``. Partition links use the suffix ``-partN`` for both SATA and NVMe disks. Use the same ID in both tabs for a
+single disk. Persistent links must be available in the live environment and, if used in configuration such as fstab,
+in the installed system as well; some environments do not create them by default.
 
 First, define variables that refer to the disk and partition number that will hold **boot files**:
 
@@ -40,6 +49,14 @@ First, define variables that refer to the disk and partition number that will ho
         export BOOT_PART="1"
         export BOOT_DEVICE="${BOOT_DISK}${BOOT_PART}"
 
+   .. group-tab:: Disk by ID
+
+      .. code-block::
+
+        export BOOT_DISK="/dev/disk/by-id/REPLACE_WITH_DISK_ID"
+        export BOOT_PART="1"
+        export BOOT_DEVICE="${BOOT_DISK}-part${BOOT_PART}"
+
 Next, define variables that refer to the disk and partition number that will hold the **ZFS pool**:
 
 .. tabs::
@@ -67,6 +84,14 @@ Next, define variables that refer to the disk and partition number that will hol
         export POOL_DISK="/dev/sda"
         export POOL_PART="1"
         export POOL_DEVICE="${POOL_DISK}${POOL_PART}"
+
+   .. group-tab:: Disk by ID
+
+      .. code-block::
+
+        export POOL_DISK="/dev/disk/by-id/REPLACE_WITH_DISK_ID"
+        export POOL_PART="2"
+        export POOL_DEVICE="${POOL_DISK}-part${POOL_PART}"
 
 ..
   vim: softtabstop=2 shiftwidth=2 textwidth=120
